@@ -18,6 +18,9 @@ data class AppSettings(
     /** Keep a copy of recordings not yet sent in Download/Fennec Recorder,
      *  where Fennec finds them over a USB cable. */
     val usbCopies: Boolean = true,
+    /** Record every call as it starts, instead of asking in a notification
+     *  (only while call recording is on in Android's accessibility settings). */
+    val autoRecordCalls: Boolean = false,
 )
 
 class SettingsStore(private val prefs: SharedPreferences) {
@@ -32,6 +35,7 @@ class SettingsStore(private val prefs: SharedPreferences) {
             defaultTemplate = prefs.getString("default_template", null),
             welcomed = prefs.getBoolean("welcomed", d.welcomed),
             usbCopies = prefs.getBoolean("usb_copies", d.usbCopies),
+            autoRecordCalls = prefs.getBoolean("auto_record_calls", d.autoRecordCalls),
         )
     }
 
@@ -43,6 +47,7 @@ class SettingsStore(private val prefs: SharedPreferences) {
             .putString("default_template", s.defaultTemplate)
             .putBoolean("welcomed", s.welcomed)
             .putBoolean("usb_copies", s.usbCopies)
+            .putBoolean("auto_record_calls", s.autoRecordCalls)
             .apply()
         _settings.value = s
     }

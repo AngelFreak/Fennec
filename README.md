@@ -62,7 +62,9 @@ on your own disk.
 - 📱 **Record on your phone**: Fennec Recorder for Android records meetings.
   To send them, choose **Receive from phone** in Fennec and scan the code;
   the audio goes straight to Fennec over your own network (or a USB cable)
-  and is transcribed like any file. See [`android/`](android/README.md).
+  and is transcribed like any file. It can also record calls (an
+  experiment, and not every phone allows it), and call recordings from the
+  phone's own dialer can be shared to it. See [`android/`](android/README.md).
 
 The interface is in English; transcripts are in Danish or English, and AI
 answers in the transcript's language unless you pick one. On a small screen

@@ -11,7 +11,10 @@ import io.github.fennec.recorder.data.SettingsStore
 import io.github.fennec.recorder.data.SyncState
 import io.github.fennec.recorder.net.FennecClient
 import io.github.fennec.recorder.net.SendTarget
+import io.github.fennec.recorder.record.Imported
+import io.github.fennec.recorder.record.Importer
 import io.github.fennec.recorder.record.Recorder
+import io.github.fennec.recorder.record.SharedFile
 import io.github.fennec.recorder.sync.CleanupWorker
 import io.github.fennec.recorder.sync.MediaStoreCopies
 import io.github.fennec.recorder.sync.Sender
@@ -41,6 +44,12 @@ class AppGraph(
         deviceName: String,
         connect: (SendTarget) -> FennecClient = { FennecClient(it.address, it.pin) },
     ) = Sender(db.recordings(), dir, desktop, deviceName, connect)
+
+    /** Imports shared audio files as recordings to send, and gives them their USB copies. */
+    suspend fun importShared(files: List<SharedFile>): List<Imported> {
+        val importer = Importer(db.recordings(), dir)
+        return files.map { importer.import(it) }.also { exportForUsb() }
+    }
 
     suspend fun cleanUp(now: Long) {
         val days = settings.settings.value.keepDays
@@ -151,6 +160,13 @@ class FennecApp : Application() {
                 description = "Shown while Fennec Recorder records"
             },
         )
+        nm.createNotificationChannel(
+            NotificationChannel(CHANNEL_CALLS, "Calls", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "Offers to record a call as it starts"
+                setSound(null, null)
+                enableVibration(false)
+            },
+        )
         graph.scope.launch {
             graph.recoverUnfinished()
             graph.checkUsb()
@@ -161,6 +177,7 @@ class FennecApp : Application() {
 
     companion object {
         const val CHANNEL_RECORDING = "recording"
+        const val CHANNEL_CALLS = "calls"
 
         fun graph(context: Context): AppGraph = (context.applicationContext as FennecApp).graph
 

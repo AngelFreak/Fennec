@@ -412,6 +412,12 @@ fn bad_announcements_are_refused() {
         phone.announce(ID, &data, json!({ "ext": "exe" })).1["error"],
         "bad_type"
     );
+    // Call recordings shared to the phone come in their own formats.
+    for (n, ext) in ["amr", "3gp", "WAV"].iter().enumerate() {
+        let id = format!("0b6f1d2e-6c1a-4f0e-9a43-2f8f0c6d5e7{n}");
+        let (status, body) = phone.announce(&id, &data, json!({ "ext": ext }));
+        assert_eq!(status, 200, "{ext}: {body}");
+    }
     assert_eq!(
         phone.announce(ID, &data, json!({ "sha256": "abc" })).1["error"],
         "bad_metadata"

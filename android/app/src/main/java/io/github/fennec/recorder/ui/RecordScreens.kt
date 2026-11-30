@@ -224,11 +224,18 @@ private fun RecordingNow(
                 Gap(22.dp)
                 LevelBars(s.levels, active = !s.paused)
                 Gap(22.dp)
-                Text(
-                    "Keeps recording with the screen off. Saved to this phone as you go.",
-                    style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center,
-                    modifier = Modifier.widthIn(max = 260.dp),
-                )
+                if (s.silenced) {
+                    Text(
+                        silenceWarning(s.call), color = c.error, fontSize = 13.sp, textAlign = TextAlign.Center,
+                        modifier = Modifier.widthIn(max = 280.dp).testTag("silenced"),
+                    )
+                } else {
+                    Text(
+                        "Keeps recording with the screen off. Saved to this phone as you go.",
+                        style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center,
+                        modifier = Modifier.widthIn(max = 260.dp),
+                    )
+                }
             }
             Row(
                 Modifier.fillMaxWidth(),
@@ -327,3 +334,12 @@ private fun RecordingRow(r: Recording, project: Project?, onClick: () -> Unit) {
         HorizontalDivider(color = c.divider)
     }
 }
+
+/** What the recording screen says when the recording hears nothing at all. */
+fun silenceWarning(call: Boolean): String =
+    if (call) {
+        "This phone gives Fennec silence during the call, so the recording is empty. " +
+            "Some phones, Samsung among them, don't let apps record calls."
+    } else {
+        "Fennec hears nothing. The microphone is switched off, or another app's call has it."
+    }

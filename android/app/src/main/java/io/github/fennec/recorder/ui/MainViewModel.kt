@@ -1,6 +1,8 @@
 package io.github.fennec.recorder.ui
 
 import android.app.Application
+import android.net.Uri
+import android.widget.Toast
 import android.os.Build
 import android.provider.Settings
 import androidx.lifecycle.AndroidViewModel
@@ -10,16 +12,21 @@ import io.github.fennec.recorder.data.Project
 import io.github.fennec.recorder.data.Recording
 import io.github.fennec.recorder.data.Template
 import io.github.fennec.recorder.net.ScannedCode
+import io.github.fennec.recorder.record.Imported
+import io.github.fennec.recorder.record.SharedFile
 import io.github.fennec.recorder.net.SendUri
 import io.github.fennec.recorder.sync.SendUi
 import io.github.fennec.recorder.sync.Sender
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 sealed interface Screen {
     /** First run: 0 what the app does, 1 the microphone, 2 how sending works. */
@@ -151,6 +158,33 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /**
+     * Audio files shared from another app (the phone's call recorder, say):
+     * they become recordings, sent with the next scan. One opens; several
+     * show in the list.
+     */
+    fun importShared(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        val ctx = getApplication<Application>()
+        viewModelScope.launch {
+            val results = withContext(Dispatchers.IO) {
+                app.importShared(uris.map { SharedFile.from(ctx.contentResolver, it) })
+            }
+            val ids = results.mapNotNull {
+                when (it) {
+                    is Imported.Added -> it.id
+                    is Imported.Already -> it.id
+                    is Imported.Refused -> null
+                }
+            }
+            importNotice(results)?.let { Toast.makeText(ctx, it, Toast.LENGTH_LONG).show() }
+            if (ids.isEmpty()) return@launch
+            // The detail screen leaves for the list if the recording is not there yet.
+            recordings.first { list -> ids.all { id -> list.any { it.id == id } } }
+            screen.value = if (ids.size == 1) Screen.Detail(ids[0]) else Screen.Recordings
+        }
+    }
+
     fun delete(id: String) {
         screen.value = Screen.Recordings
         viewModelScope.launch { app.deleteRecording(id) }
@@ -172,6 +206,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             app.exportForUsb()
         }
     }
+}
+
+/** What to say after importing shared files; null when a single file simply opens. */
+fun importNotice(results: List<Imported>): String? {
+    val added = results.count { it is Imported.Added }
+    val already = results.count { it is Imported.Already }
+    val refused = results.filterIsInstance<Imported.Refused>()
+    return buildList {
+        if (added > 1) add("$added recordings added. They go to Fennec with the next send.")
+        if (already == 1) add(if (results.size == 1) "This recording is already here." else "One was already here.")
+        if (already > 1) add("$already were already here.")
+        if (refused.size == 1) add(refused[0].message)
+        if (refused.size > 1) add("${refused.size} files are not audio Fennec can read.")
+    }.joinToString(" ").ifEmpty { null }
 }
 
 /** Recordings the next scan sends. */

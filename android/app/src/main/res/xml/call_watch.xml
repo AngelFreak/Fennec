@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- No events and no window content: the service only watches the audio mode
+     (CallWatchService), and is an accessibility service for the microphone. -->
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:accessibilityEventTypes="typeAnnouncement"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:canRetrieveWindowContent="false"
+    android:description="@string/call_service_description"
+    android:summary="@string/call_service_summary"
+    android:isAccessibilityTool="false"
+    android:notificationTimeout="1000" />

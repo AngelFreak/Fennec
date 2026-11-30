@@ -16,8 +16,11 @@ use crate::store::{DocumentId, InboundState, NewDocument, NewInbound, Store};
 
 /// Largest recording accepted (about 190 hours at the phone's 48 kbit/s).
 pub const MAX_SIZE: u64 = 4 * 1024 * 1024 * 1024;
-/// Extensions Fennec's decoder reads.
-const EXTENSIONS: [&str; 8] = ["m4a", "aac", "mp3", "ogg", "opus", "wav", "flac", "webm"];
+/// Extensions Fennec's decoder reads: the phone's own AAC, and files shared to it
+/// (call recordings). Keep in step with `Importer.EXTENSIONS` in the app; AMR and 3GP decode through ffmpeg.
+const EXTENSIONS: [&str; 12] = [
+    "m4a", "aac", "mp3", "ogg", "opus", "wav", "flac", "webm", "amr", "3gp", "3ga", "mp4",
+];
 
 /// Where uploads go and what a recording without a project gets.
 #[derive(Clone)]

@@ -7,3 +7,5 @@ dependencyResolutionManagement {
 }
 rootProject.name = "fennec-recorder"
 include(":app")
+// Test-only: a stand-in for a calling app (callsim/README.md).
+include(":callsim")
