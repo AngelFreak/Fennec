@@ -100,6 +100,10 @@ interface RecordingDao {
     @Query("SELECT * FROM recordings WHERE usbAudio IS NOT NULL OR usbMeta IS NOT NULL")
     suspend fun withUsbCopy(): List<Recording>
 
+    /** A recording of exactly this audio (an imported file shared twice). */
+    @Query("SELECT * FROM recordings WHERE sha256 = :sha LIMIT 1")
+    suspend fun withChecksum(sha: String): Recording?
+
     @Query("SELECT * FROM recordings WHERE state = 'RECORDING'")
     suspend fun unfinished(): List<Recording>
 

@@ -335,6 +335,12 @@ fun SettingsScreen(
     onChange: (AppSettings) -> Unit,
     onTemplates: () -> Unit,
     onUsbCopies: (Boolean) -> Unit = { on -> onChange(settings.copy(usbCopies = on)) },
+    /** Call recording is on in Android's accessibility settings. */
+    callsOn: Boolean = false,
+    /** Opens Android's accessibility settings, where call recording is turned on. */
+    onCallsSetup: () -> Unit = {},
+    /** Opens App info, where Android 13+ hides "Allow restricted settings" for apps not from a store. */
+    onAppInfo: () -> Unit = {},
 ) {
     val c = Fennec.colors
     Column(Modifier.fillMaxSize()) {
@@ -379,6 +385,26 @@ fun SettingsScreen(
                 ) { onUsbCopies(it) }
             }
             Gap(8.dp)
+            SectionTitle("Phone calls · experimental")
+            FennecBox {
+                if (callsOn) {
+                    ToggleRow(
+                        "Record every call",
+                        "Off: when a call starts, a notification offers to record it. Phone calls, Signal, WhatsApp, Teams and other calling apps.",
+                        settings.autoRecordCalls,
+                    ) { onChange(settings.copy(autoRecordCalls = it)) }
+                    NavRow("Turn off call recording", "In Android's accessibility settings", onClick = onCallsSetup)
+                } else {
+                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(CALLS_SETUP, fontSize = 13.5.sp, lineHeight = 19.sp, color = c.text)
+                        PrimaryButton("Turn on call recording", onClick = onCallsSetup)
+                        Text(CALLS_RESTRICTED, fontSize = 12.5.sp, lineHeight = 17.sp, color = c.muted)
+                        SecondaryButton("App info", onClick = onAppInfo)
+                    }
+                }
+            }
+            Text(CALLS_NOTE, style = MaterialTheme.typography.bodySmall)
+            Gap(8.dp)
             SectionTitle("Audio")
             FennecBox {
                 Choice("Standard", "16 kHz, about 21 MB an hour. What Fennec transcribes.", !settings.highQuality, first = true) {
@@ -405,6 +431,13 @@ fun SettingsScreen(
         }
     }
 }
+
+private const val CALLS_SETUP =
+    "Android lets only an accessibility service use the microphone during a call. Turn on Fennec call recording there: it notices calls and reads nothing on the screen."
+private const val CALLS_RESTRICTED =
+    "If Android says the setting is restricted: open App info, tap ⋮ and Allow restricted settings, then try again."
+private const val CALLS_NOTE =
+    "The microphone records your side of the call, and the other side when the call is on speaker (not on a headset). Tell the people you call that you record."
 
 @Composable
 private fun NavRow(title: String, note: String, first: Boolean = false, onClick: () -> Unit) {

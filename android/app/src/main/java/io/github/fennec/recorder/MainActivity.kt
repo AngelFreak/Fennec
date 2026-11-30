@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.MediaPlayer
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -38,11 +39,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import androidx.core.content.IntentCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.google.zxing.BarcodeFormat
 import com.journeyapps.barcodescanner.BarcodeView
 import com.journeyapps.barcodescanner.DefaultDecoderFactory
+import io.github.fennec.recorder.call.CallWatchService
 import io.github.fennec.recorder.data.Recording
 import io.github.fennec.recorder.record.Recorder
 import io.github.fennec.recorder.ui.DetailScreen
@@ -89,6 +92,21 @@ class MainActivity : ComponentActivity() {
         val data = intent?.dataString
         if (intent?.action == Intent.ACTION_VIEW && data != null) vm.openLink(data)
         if (intent?.action == ACTION_RECORD) recordNow = true
+        if (intent?.action == Intent.ACTION_SEND || intent?.action == Intent.ACTION_SEND_MULTIPLE) {
+            vm.importShared(sharedUris(intent))
+        }
+    }
+
+    /** The files in a share: EXTRA_STREAM, or the clip data some apps use instead. */
+    private fun sharedUris(intent: Intent): List<Uri> {
+        val streams = if (intent.action == Intent.ACTION_SEND) {
+            listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java))
+        } else {
+            IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
+        }
+        if (streams.isNotEmpty()) return streams.distinct()
+        val clip = intent.clipData ?: return emptyList()
+        return (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri }.distinct()
     }
 
     companion object {
@@ -148,11 +166,14 @@ private fun App(vm: MainViewModel, recordNow: Boolean, onRecordStarted: () -> Un
         }
         if (recordNow) onRecordStarted()
     }
+    // Turned on or off in Android's settings, which the app returns from.
+    var callsOn by remember { mutableStateOf(CallWatchService.enabled(context)) }
     // Notice copies Fennec took over USB while the app is open.
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle) {
         var job: kotlinx.coroutines.Job? = null
         val observer = LifecycleEventObserver { _, e ->
+            if (e == Lifecycle.Event.ON_RESUME) callsOn = CallWatchService.enabled(context)
             if (e == Lifecycle.Event.ON_START) job = vm.watch()
             if (e == Lifecycle.Event.ON_STOP) job?.cancel()
         }
@@ -215,6 +236,17 @@ private fun App(vm: MainViewModel, recordNow: Boolean, onRecordStarted: () -> Un
                     settings, info, computerName, BuildConfig.VERSION_NAME, onBack = { vm.back() }, onSend = openSend,
                     onChange = { s2 -> vm.app.settings.update { s2 } },
                     onTemplates = { vm.go(Screen.Templates) }, onUsbCopies = vm::setUsbCopies,
+                    callsOn = callsOn,
+                    onCallsSetup = {
+                        runCatching { context.startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+                    },
+                    onAppInfo = {
+                        runCatching {
+                            context.startActivity(
+                                Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)),
+                            )
+                        }
+                    },
                 )
                 Screen.Templates -> TemplatesScreen(
                     info, settings.defaultTemplate,

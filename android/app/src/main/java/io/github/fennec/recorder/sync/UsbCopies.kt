@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Environment
 import android.provider.MediaStore
 import io.github.fennec.recorder.data.Recording
+import io.github.fennec.recorder.record.Importer
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.io.File
@@ -68,7 +69,7 @@ class MediaStoreCopies(private val resolver: ContentResolver) : SharedCopies {
     }
 
     override fun export(audio: File, name: String, sidecar: String): Pair<String, String>? {
-        val a = put("$name.${audio.extension}", "audio/aac") { out -> audio.inputStream().use { it.copyTo(out) } }
+        val a = put("$name.${audio.extension}", Importer.mimeFor(audio.extension)) { out -> audio.inputStream().use { it.copyTo(out) } }
             ?: return null
         val m = put("$name.json", "application/json") { it.write(sidecar.toByteArray()) }
         if (m == null) {

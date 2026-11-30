@@ -9,6 +9,7 @@ import android.content.pm.ServiceInfo
 import android.media.MediaRecorder
 import android.os.IBinder
 import android.os.SystemClock
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
@@ -41,6 +42,9 @@ data class RecordRequest(
     val projectName: String?,
     val templateId: String?,
     val templateName: String?,
+    /** A call, noticed by [io.github.fennec.recorder.call.CallWatchService]: recorded the way
+     *  Android allows during a call, and stopped when the call ends. */
+    val call: Boolean = false,
 )
 
 /**
@@ -62,6 +66,10 @@ object Recorder {
             val bytes: Long,
             /** Recent loudness, 0–1, oldest first. */
             val levels: List<Float>,
+            val call: Boolean = false,
+            /** The recording hears nothing: another app's call has the microphone, or the
+             *  phone gives silence (see [SilenceWatch]). */
+            val silenced: Boolean = false,
         ) : Status
 
         data class Failed(val message: String) : Status
@@ -75,14 +83,17 @@ object Recorder {
     }
 
     fun start(context: Context, r: RecordRequest) {
-        val i = Intent(context, RecordingService::class.java).setAction(ACTION_START)
+        ContextCompat.startForegroundService(context, startIntent(context, r))
+    }
+
+    fun startIntent(context: Context, r: RecordRequest): Intent =
+        Intent(context, RecordingService::class.java).setAction(ACTION_START)
             .putExtra("title", r.title)
             .putExtra("project_id", r.projectId ?: -1L)
             .putExtra("project_name", r.projectName)
             .putExtra("template_id", r.templateId)
             .putExtra("template_name", r.templateName)
-        ContextCompat.startForegroundService(context, i)
-    }
+            .putExtra("call", r.call)
 
     fun pause(context: Context) = send(context, ACTION_PAUSE)
     fun resume(context: Context) = send(context, ACTION_RESUME)
@@ -93,8 +104,8 @@ object Recorder {
     }
 
     /** The default title: when it was recorded, in Danish like the documents. */
-    fun defaultTitle(now: Date = Date()): String =
-        "Optagelse " + SimpleDateFormat("d. MMM HH:mm", Locale.forLanguageTag("da")).format(now)
+    fun defaultTitle(now: Date = Date(), call: Boolean = false): String =
+        (if (call) "Opkald " else "Optagelse ") + SimpleDateFormat("d. MMM HH:mm", Locale.forLanguageTag("da")).format(now)
 
     /** A recording whose file is complete: size and checksum, ready to send. */
     fun finished(r: Recording, file: File, durationMs: Long): Recording = r.copy(
@@ -136,6 +147,10 @@ class RecordingService : Service() {
     private var resumedAt = 0L
     private var paused = false
     private val levels = ArrayDeque<Float>()
+    private var call = false
+    private var silence = SilenceWatch()
+    /** For the log when a recording ends: the loudest moment. */
+    private var peak = 0f
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -156,7 +171,8 @@ class RecordingService : Service() {
         val id = UUID.randomUUID().toString()
         val r = Recording(
             id = id,
-            title = intent.getStringExtra("title")?.takeIf { it.isNotBlank() } ?: Recorder.defaultTitle(),
+            title = intent.getStringExtra("title")?.takeIf { it.isNotBlank() }
+                ?: Recorder.defaultTitle(call = intent.getBooleanExtra("call", false)),
             recordedAt = System.currentTimeMillis(),
             projectId = intent.getLongExtra("project_id", -1L).takeIf { it >= 0 },
             projectName = intent.getStringExtra("project_name"),
@@ -166,14 +182,27 @@ class RecordingService : Service() {
         )
         val f = File(app.dir, r.fileName)
         val high = app.settings.settings.value.highQuality
+        call = intent.getBooleanExtra("call", false)
         // Foreground first: Android stops a service that waits too long.
-        ServiceCompat.startForeground(
-            this, NOTIFICATION, notification(r.title, false),
-            ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE,
-        )
+        try {
+            ServiceCompat.startForeground(
+                this, NOTIFICATION, notification(r.title, false),
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE,
+            )
+        } catch (e: Exception) {
+            // Android 14+ refuses the microphone to a service started from the background.
+            Log.w(TAG, "foreground refused", e)
+            Recorder.set(Recorder.Status.Failed("Android did not let Fennec Recorder use the microphone now: ${e.message ?: e.javaClass.simpleName}"))
+            stopSelf()
+            return
+        }
         val mr = MediaRecorder(this)
         try {
-            mr.setAudioSource(MediaRecorder.AudioSource.MIC)
+            // During a call Android gives the microphone only to an accessibility service,
+            // and is bound to share it with one recording for voice recognition. Some phones
+            // give it silence all the same (a Samsung A06 did, whatever the source, rate or
+            // microphone); SilenceWatch notices.
+            mr.setAudioSource(if (call) MediaRecorder.AudioSource.VOICE_RECOGNITION else MediaRecorder.AudioSource.MIC)
             mr.setOutputFormat(MediaRecorder.OutputFormat.AAC_ADTS)
             mr.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
             mr.setAudioChannels(1)
@@ -196,10 +225,20 @@ class RecordingService : Service() {
         resumedAt = SystemClock.elapsedRealtime()
         paused = false
         levels.clear()
+        silence = SilenceWatch()
+        peak = 0f
+        Log.i(TAG, "recording ${r.id} started (call=$call)")
         app.scope.launch { app.db.recordings().put(r) }
         ticker = scope.launch {
             while (isActive) {
-                val level = if (paused) 0f else (mr.maxAmplitude / 32767f).coerceIn(0f, 1f)
+                val amplitude = if (paused) 0 else mr.maxAmplitude
+                val level = (amplitude / 32767f).coerceIn(0f, 1f)
+                peak = maxOf(peak, level)
+                val muted = runCatching { mr.activeRecordingConfiguration?.isClientSilenced }.getOrNull() == true
+                if (!paused && silence.heard(amplitude, muted, 100)) {
+                    Log.i(TAG, "recording ${r.id} silenced=${silence.silent} (android says muted=$muted)")
+                    notify(r.title, paused)
+                }
                 levels.addLast(level)
                 while (levels.size > 48) levels.removeFirst()
                 publish()
@@ -213,6 +252,7 @@ class RecordingService : Service() {
         Recorder.set(
             Recorder.Status.Recording(
                 r.id, r.title, r.projectName, r.templateName, elapsed(), paused, file?.length() ?: 0, levels.toList(),
+                call, silence.silent && !paused,
             ),
         )
     }
@@ -245,6 +285,7 @@ class RecordingService : Service() {
         ticker?.cancel()
         recorder = null
         current = null
+        if (r != null) Log.i(TAG, "recording ${r.id} stopped: ${duration}ms, silenced ${silence.silentMs}ms, peak $peak")
         if (mr != null) {
             runCatching { mr.stop() }
             mr.release()
@@ -291,8 +332,23 @@ class RecordingService : Service() {
         )
         return NotificationCompat.Builder(this, FennecApp.CHANNEL_RECORDING)
             .setSmallIcon(R.drawable.ic_logo_mark)
-            .setContentTitle(if (paused) "Paused" else "Recording")
-            .setContentText(title)
+            .setContentTitle(
+                when {
+                    paused -> "Paused"
+                    silence.silent && call -> "The phone is keeping the call from Fennec"
+                    silence.silent -> "Fennec hears nothing"
+                    call -> "Recording call"
+                    else -> "Recording"
+                },
+            )
+            .setContentText(
+                when {
+                    silence.silent && call -> "The recording is silent. Some phones, Samsung among them, don't let apps record calls."
+                    silence.silent -> "The microphone is switched off, or another app's call has it."
+                    call -> "$title · on speaker, both sides are heard"
+                    else -> title
+                },
+            )
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setContentIntent(open)
@@ -304,5 +360,6 @@ class RecordingService : Service() {
 
     companion object {
         const val NOTIFICATION = 1
+        const val TAG = "FennecRecorder"
     }
 }

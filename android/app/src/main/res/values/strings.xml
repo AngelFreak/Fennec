@@ -2,4 +2,7 @@
     <string name="app_name">Fennec Recorder</string>
     <string name="tile_label">Record</string>
     <string name="widget_description">Start a recording</string>
+    <string name="call_service_label">Fennec call recording</string>
+    <string name="call_service_description">Lets Fennec Recorder record your calls (phone, Signal, WhatsApp, Teams and others) so Fennec can transcribe and summarise them. Android gives the microphone during a call only to an accessibility service; this one reads nothing on your screen. It records what the microphone hears: your side, and the other side when the call is on speaker. Tell the people you call that you record.</string>
+    <string name="call_service_summary">Records calls for Fennec. Reads nothing on the screen.</string>
 </resources>

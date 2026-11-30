@@ -40,6 +40,14 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="fennec" android:host="send" />
             </intent-filter>
+            <!-- Audio shared from another app (the phone's call recorder, say): imported to send. -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="audio/*" />
+                <data android:mimeType="application/ogg" />
+            </intent-filter>
         </activity>
 
         <service
@@ -56,6 +64,19 @@
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE" />
             </intent-filter>
+        </service>
+
+        <!-- Notices calls to offer recording them: Android gives the microphone to an
+             accessibility service during a call. Reads nothing on the screen. -->
+        <service
+            android:name=".call.CallWatchService"
+            android:exported="false"
+            android:label="@string/call_service_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data android:name="android.accessibilityservice" android:resource="@xml/call_watch" />
         </service>
 
         <receiver android:name=".record.RecordWidget" android:exported="false">
